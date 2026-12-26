@@ -3,12 +3,15 @@ import arcade
 import config
 from database import RecordsDB
 from game_engine import GameEngine
-from renderer import BG_COLOR, FONT_NAME, GameRenderer
+from renderer import BG_COLOR, FONT_NAME, GameRenderer, format_time
 
 BTN_COLOR = (34, 42, 74)
 BTN_ACTIVE_COLOR = (58, 76, 128)
 BTN_BORDER_COLOR = (130, 155, 220)
 OVERLAY_COLOR = (5, 7, 16, 175)
+HEADER_COLOR = (160, 185, 240)
+DIVIDER_COLOR = (70, 85, 130)
+TOP_COLOR = (120, 230, 160)
 
 
 class Button:
@@ -210,24 +213,48 @@ class GameOverView(MenuBaseView):
     def __init__(self, db: RecordsDB, score: int, survival_time: float) -> None:
         super().__init__()
         self.db = db
+        prev_best = self.db.get_best_score()
+        in_top = self.db.save_record(score, survival_time)
         best_score = self.db.get_best_score()
+        is_new_best = score > prev_best
+
         cx = config.SCREEN_WIDTH / 2
         cy = config.SCREEN_HEIGHT / 2
         self.title = arcade.Text(
             "Игра окончена",
             cx,
-            cy + 180,
+            cy + 205,
             arcade.color.WHITE,
             38,
             font_name=FONT_NAME,
             anchor_x="center",
             anchor_y="center",
         )
+
+        badge_text = ""
+        badge_color = TOP_COLOR
+        if is_new_best:
+            badge_text = "Новый рекорд!"
+            badge_color = arcade.color.GOLD
+        elif in_top:
+            badge_text = f"Результат попал в топ-{config.MAX_RECORDS}!"
+
+        self.badge = arcade.Text(
+            badge_text,
+            cx,
+            cy + 152,
+            badge_color,
+            22,
+            font_name=FONT_NAME,
+            anchor_x="center",
+            anchor_y="center",
+        )
+
         self.stats = [
             arcade.Text(
                 f"Очки: {score}",
                 cx,
-                cy + 100,
+                cy + 102,
                 arcade.color.WHITE,
                 22,
                 font_name=FONT_NAME,
@@ -235,9 +262,9 @@ class GameOverView(MenuBaseView):
                 anchor_y="center",
             ),
             arcade.Text(
-                f"Время: {survival_time:.1f} с",
+                f"Время: {format_time(survival_time)}",
                 cx,
-                cy + 60,
+                cy + 64,
                 arcade.color.WHITE,
                 22,
                 font_name=FONT_NAME,
@@ -247,7 +274,7 @@ class GameOverView(MenuBaseView):
             arcade.Text(
                 f"Лучший результат: {best_score}",
                 cx,
-                cy + 20,
+                cy + 26,
                 arcade.color.GOLD,
                 22,
                 font_name=FONT_NAME,
@@ -258,7 +285,7 @@ class GameOverView(MenuBaseView):
         self.hint = arcade.Text(
             "Space / R — начать заново",
             cx,
-            cy - 180,
+            cy - 185,
             arcade.color.LIGHT_GRAY,
             16,
             font_name=FONT_NAME,
@@ -282,6 +309,8 @@ class GameOverView(MenuBaseView):
     def on_draw(self) -> None:
         self.clear()
         self.title.draw()
+        if self.badge.text:
+            self.badge.draw()
         for item in self.stats:
             item.draw()
         self.draw_buttons()
@@ -303,16 +332,32 @@ class RecordsView(MenuBaseView):
         self.db = db
         cx = config.SCREEN_WIDTH / 2
         self.title = arcade.Text(
-            "Рекорды",
+            f"Топ-{config.MAX_RECORDS} рекордов",
             cx,
-            config.SCREEN_HEIGHT - 70,
+            config.SCREEN_HEIGHT - 50,
             arcade.color.WHITE,
-            36,
+            34,
             font_name=FONT_NAME,
             anchor_x="center",
             anchor_y="center",
         )
+        self.col_x = (170, 270, 440, 620)
+        self.header_y = config.SCREEN_HEIGHT - 102
+        self.headers = [
+            arcade.Text(
+                label,
+                x,
+                self.header_y,
+                HEADER_COLOR,
+                16,
+                font_name=FONT_NAME,
+                anchor_y="center",
+            )
+            for label, x in zip(("№", "Очки", "Время", "Дата и время"), self.col_x)
+        ]
+
         records = self.db.get_top_records(config.MAX_RECORDS)
+        self.has_records = bool(records)
         self.rows: list[arcade.Text] = []
         if not records:
             self.rows.append(
@@ -328,23 +373,30 @@ class RecordsView(MenuBaseView):
                 )
             )
         else:
-            start_y = config.SCREEN_HEIGHT - 135
+            start_y = config.SCREEN_HEIGHT - 140
             for i, rec in enumerate(records, start=1):
-                line = f"{i:>2}.  {rec.score} очков  |  {rec.survival_time:.1f} с  |  {rec.created_at}"
-                self.rows.append(
-                    arcade.Text(
-                        line,
-                        cx,
-                        start_y - (i - 1) * 26,
-                        arcade.color.WHITE,
-                        16,
-                        font_name=FONT_NAME,
-                        anchor_x="center",
-                        anchor_y="center",
-                    )
+                y = start_y - (i - 1) * 27
+                color = arcade.color.GOLD if i == 1 else arcade.color.WHITE
+                values = (
+                    f"{i}.",
+                    str(rec.score),
+                    format_time(rec.survival_time),
+                    rec.created_at,
                 )
+                for val, x in zip(values, self.col_x):
+                    self.rows.append(
+                        arcade.Text(
+                            val,
+                            x,
+                            y,
+                            color,
+                            15,
+                            font_name=FONT_NAME,
+                            anchor_y="center",
+                        )
+                    )
         self.buttons = [
-            Button("В меню", cx, 65, 240, 50, self.to_menu),
+            Button("В меню", cx, 60, 240, 50, self.to_menu),
         ]
 
     def on_show_view(self) -> None:
@@ -356,6 +408,17 @@ class RecordsView(MenuBaseView):
     def on_draw(self) -> None:
         self.clear()
         self.title.draw()
+        if self.has_records:
+            for h in self.headers:
+                h.draw()
+            arcade.draw_line(
+                155,
+                self.header_y - 16,
+                config.SCREEN_WIDTH - 155,
+                self.header_y - 16,
+                DIVIDER_COLOR,
+                1,
+            )
         for row in self.rows:
             row.draw()
         self.draw_buttons()
